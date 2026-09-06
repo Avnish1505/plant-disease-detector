@@ -1,0 +1,37 @@
+# Virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment / secrets
+.env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+
+# Python generated files
+*.log
+
+# Model files
+*.h5
+*.keras
+*.pkl
+*.joblib
+
+# Temporary files
+tmp/
+temp/venv/
+__pycache__/
+*.pyc
+.DS_Store
