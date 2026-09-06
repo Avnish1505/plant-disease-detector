@@ -1,32 +1,70 @@
-import cv2
+import json
+import os
+
 import numpy as np
-from image_enhancer import enhance_image
-from suggestions import get_suggestion
+import streamlit as st
 from tensorflow.keras.models import load_model
-from tensorflow.keras.preprocessing.image import img_to_array
 
-# Load your trained model
-model = load_model("models/plant_disease_model.h5")
+from preprocessing import preprocess_image
+from suggestions import get_suggestion
 
-# Define class labels (update based on label_map.json)
-class_names = ["Bacterial Spot", "Early Blight", "Healthy", "Late Blight"]
+MODEL_PATH = "models/plant_disease_model.h5"
+LABEL_MAP_PATH = "label_map.json"
+
+
+class ModelNotTrainedError(RuntimeError):
+    """Raised when models/plant_disease_model.h5 has not been produced yet."""
+
+
+def load_class_names():
+    """Return class names ordered by their integer label-map key, so index
+    order matches the order the model was trained on (and therefore its
+    output order), instead of a separately hardcoded list that can drift
+    out of sync with label_map.json.
+    """
+    with open(LABEL_MAP_PATH, "r") as f:
+        label_map = json.load(f)
+    return [label_map[str(i)] for i in sorted(int(k) for k in label_map)]
+
+
+@st.cache_resource(show_spinner="Loading trained model...")
+def load_trained_model():
+    """Load the trained model once per app session and validate that its
+    output size matches label_map.json. Raises instead of crashing the
+    whole app at import time -- callers (app.py) decide how to show that.
+    """
+    if not os.path.exists(MODEL_PATH):
+        raise ModelNotTrainedError(
+            f"No trained model found at '{MODEL_PATH}'. Run `python train_model.py` "
+            "first (after `python prepare_dataset.py`) to train and save it."
+        )
+
+    model = load_model(MODEL_PATH)
+    class_names = load_class_names()
+    output_size = model.output_shape[-1]
+
+    if len(class_names) != output_size:
+        raise ValueError(
+            f"label_map.json defines {len(class_names)} classes but the "
+            f"model's output layer has {output_size} units. Regenerate "
+            "label_map.json (python prepare_dataset.py) and retrain the "
+            "model (python train_model.py) so the two agree."
+        )
+
+    return model, class_names
+
 
 def predict_disease(image_path):
-    # Step 1: Enhance the image
-    enhanced_image_path = enhance_image(image_path)
+    model, class_names = load_trained_model()
 
-    # Step 2: Preprocess image
-    image = cv2.imread(enhanced_image_path)
-    image = cv2.resize(image, (128, 128))
-    image = image.astype("float") / 255.0
-    image = img_to_array(image)
+    # Preprocess exactly as done for training data (see preprocessing.py)
+    image = preprocess_image(image_path)
+    if image is None:
+        raise ValueError(f"Could not read image at '{image_path}'.")
     image = np.expand_dims(image, axis=0)
 
-    # Step 3: Predict
     prediction = model.predict(image)
-    predicted_class = class_names[np.argmax(prediction)]
-
-    # Step 4: Get suggestion
+    predicted_class = class_names[int(np.argmax(prediction))]
     suggestion = get_suggestion(predicted_class)
 
     return predicted_class, suggestion

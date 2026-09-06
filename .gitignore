@@ -31,7 +31,16 @@ __pycache__/
 
 # Temporary files
 tmp/
-temp/venv/
+temp/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Prepared dataset arrays (regenerate with prepare_dataset.py)
+*.npy
+
+# Runtime upload storage
+uploads/
+
+# Legacy enhanced-image preview artifact (enhancement now uses a temp file)
+enhanced_image.jpg

@@ -7,15 +7,14 @@ from tensorflow.keras.layers import Conv2D, Dense, Dropout, Flatten, MaxPooling2
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.utils import to_categorical
 
-# Load dataset
+# Load dataset. X_train/X_test are already scaled to [0, 1] by
+# preprocessing.preprocess_image() when prepare_dataset.py built these
+# arrays -- do NOT divide by 255 again here, or the model trains on
+# near-zero pixel values instead of the [0, 1] range it sees at inference.
 X_train = np.load("X_train.npy")
 X_test = np.load("X_test.npy")
 y_train = np.load("y_train.npy")
 y_test = np.load("y_test.npy")
-
-# Normalize pixel values
-X_train = X_train / 255.0
-X_test = X_test / 255.0
 
 # Load label map to know the number of classes
 with open("label_map.json", "r") as f:

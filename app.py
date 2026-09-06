@@ -1,7 +1,13 @@
 import os
 
 import streamlit as st
-from predict_disease import predict_disease
+
+from predict_disease import (
+    ModelNotTrainedError,
+    load_class_names,
+    load_trained_model,
+    predict_disease,
+)
 
 # Page configuration
 st.set_page_config(
@@ -46,12 +52,28 @@ st.markdown('<div class="sub-header">Empowering Farmers & Botanists with AI-driv
 with st.sidebar:
     st.image("https://cdn-icons-png.flaticon.com/512/628/628283.png", width=100)
     st.title("About the App")
-    st.info("This AI model uses Convolutional Neural Networks (CNN) to analyze plant leaves and identify diseases like Early Blight, Late Blight, or Bacterial Spots.")
+    st.info("This AI model uses a Convolutional Neural Network (CNN) to analyze plant leaves and classify them.")
     st.markdown("---")
-    st.markdown("### Supported Plants")
-    st.markdown("- ✅ Potatoes\n- ✅ Tomatoes\n- ✅ Peppers (Based on your dataset)")
+    st.markdown("### Supported Classes")
+    try:
+        supported_classes = load_class_names()
+        st.markdown("\n".join(f"- {name}" for name in supported_classes))
+    except (OSError, ValueError) as e:
+        st.warning(f"Could not read label_map.json: {e}")
     st.markdown("---")
     st.caption("Developed by Avnish Singh")
+
+# The trained model is gitignored and only exists after train_model.py has
+# been run. Check for it up front instead of letting the import of
+# predict_disease crash the whole app before anything renders.
+try:
+    load_trained_model()
+except ModelNotTrainedError as e:
+    st.error(f"⚠️ {e}")
+    st.stop()
+except ValueError as e:
+    st.error(f"⚠️ {e}")
+    st.stop()
 
 # Prepare upload directory
 UPLOAD_DIR = "uploads"
@@ -74,8 +96,8 @@ with col1:
             f.write(uploaded_file.getbuffer())
 
         # Display uploaded image with a nice styling
-        st.image(image_path, caption="Uploaded Image", use_column_width=True)
-        
+        st.image(image_path, caption="Uploaded Image", use_container_width=True)
+
         # Optional: Clean uploads folder checkbox
         clean_up = st.checkbox("🧹 Delete image from server after prediction", value=True)
 
@@ -84,19 +106,19 @@ with col2:
         st.info("👈 Please upload an image to see the AI analysis here.")
     else:
         st.subheader("🔬 AI Analysis Results")
-        
+
         # Predict button
         if st.button("🚀 Detect Disease", use_container_width=True, type="primary"):
             with st.spinner("🔍 Analyzing image features & removing noise..."):
                 try:
                     prediction, suggestion = predict_disease(image_path)
-                    
+
                     # Conditional coloring based on health
                     if "Healthy" in prediction:
-                        st.success(f"🎉 **Good News!** The leaf is **{prediction}**.")
+                        st.success(f"🎉 **Good News!** The leaf is classified as **{prediction}**.")
                     else:
                         st.error(f"⚠️ **Disease Detected:** {prediction}")
-                    
+
                     # Show suggestion in custom styled box
                     st.markdown(f"""
                         <div class="result-card">
@@ -108,13 +130,13 @@ with col2:
                 except Exception as e:
                     st.error("⚠️ Something went wrong during prediction.")
                     st.exception(e)
-            
-            # Cleanup Logic
+
+            # Cleanup Logic (the enhanced-image temp file is cleaned up
+            # internally by preprocessing.preprocess_image; only the
+            # uploaded copy lives here)
             if clean_up:
                 try:
                     if os.path.exists(image_path):
                         os.remove(image_path)
-                    if os.path.exists("enhanced_image.jpg"):
-                        os.remove("enhanced_image.jpg")
                 except Exception:
                     pass

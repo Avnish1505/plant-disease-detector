@@ -1,29 +1,35 @@
 import json
 import os
 
-import cv2
 import numpy as np
 from sklearn.model_selection import train_test_split
 
-DATASET_DIR = "dataset"
-IMAGE_SIZE = (128, 128)
+from preprocessing import preprocess_image
 
-X = []
-y = []
-labels = {}
+DATASET_DIR = "dataset"
+
 
 def prepare_data():
-    class_names = os.listdir(DATASET_DIR)
-    
+    X = []
+    y = []
+    labels = {}
+
+    # Sort so class-index assignment is deterministic across machines
+    # instead of depending on filesystem/os.listdir order, and skip any
+    # stray non-directory entries (e.g. .DS_Store) in dataset/.
+    class_names = sorted(
+        name for name in os.listdir(DATASET_DIR)
+        if os.path.isdir(os.path.join(DATASET_DIR, name))
+    )
+
     for idx, class_name in enumerate(class_names):
         labels[idx] = class_name
         class_dir = os.path.join(DATASET_DIR, class_name)
-        for img_name in os.listdir(class_dir):
+        for img_name in sorted(os.listdir(class_dir)):
             img_path = os.path.join(class_dir, img_name)
-            img = cv2.imread(img_path)
-            if img is not None:
-                img = cv2.resize(img, IMAGE_SIZE)
-                X.append(img)
+            image = preprocess_image(img_path)
+            if image is not None:
+                X.append(image)
                 y.append(idx)
 
     # Save label mapping
@@ -32,11 +38,15 @@ def prepare_data():
 
     return np.array(X), np.array(y)
 
+
 if __name__ == "__main__":
     X, y = prepare_data()
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
 
-    # Save as .npy files for model training
+    # Save as .npy files for model training. X is already scaled to [0, 1]
+    # by preprocess_image() -- train_model.py must not scale it again.
     np.save("X_train.npy", X_train)
     np.save("X_test.npy", X_test)
     np.save("y_train.npy", y_train)
