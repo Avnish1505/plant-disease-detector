@@ -18,10 +18,17 @@ from image_enhancer import enhance_image
 TARGET_SIZE = (128, 128)
 
 
-def preprocess_image(image_path, target_size=TARGET_SIZE):
-    """Load an image from disk and return a (H, W, 3) float32 array scaled
-    to [0, 1], after the same enhance -> resize -> scale pipeline used for
-    both training and inference.
+def preprocess_image(image_path, target_size=TARGET_SIZE, scale=True):
+    """Load an image from disk and return a (H, W, 3) float32 array, after
+    the same enhance -> resize pipeline used for both training and
+    inference.
+
+    scale: if True (the default, used by prepare_dataset.py to build
+    training arrays for the from-scratch CNN in train_model.py), pixel
+    values are additionally scaled to [0, 1]. predict_disease.py passes
+    scale=False because the current model (MobileNetV2-based) has its own
+    Rescaling(1./255) layer as its first layer and expects raw 0-255
+    input -- scaling here too would double-normalize.
 
     Returns None if the image could not be read (e.g. a corrupt file).
     """
@@ -31,7 +38,9 @@ def preprocess_image(image_path, target_size=TARGET_SIZE):
         if image is None:
             return None
         image = cv2.resize(image, target_size)
-        image = image.astype("float32") / 255.0
+        image = image.astype("float32")
+        if scale:
+            image = image / 255.0
         return image
     finally:
         if os.path.exists(enhanced_path):

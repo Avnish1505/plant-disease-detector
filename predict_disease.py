@@ -57,8 +57,10 @@ def load_trained_model():
 def predict_disease(image_path):
     model, class_names = load_trained_model()
 
-    # Preprocess exactly as done for training data (see preprocessing.py)
-    image = preprocess_image(image_path)
+    # Preprocess exactly as done for training data (see preprocessing.py).
+    # scale=False: this model has its own Rescaling(1./255) first layer and
+    # expects raw 0-255 input.
+    image = preprocess_image(image_path, scale=False)
     if image is None:
         raise ValueError(f"Could not read image at '{image_path}'.")
     image = np.expand_dims(image, axis=0)
