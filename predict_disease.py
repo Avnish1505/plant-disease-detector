@@ -1,5 +1,6 @@
 import json
 import os
+import time
 
 import numpy as np
 import streamlit as st
@@ -55,12 +56,14 @@ def load_trained_model():
 
 
 def predict_disease(image_path):
-    """Returns (predicted_class, suggestion, confidence, probabilities).
+    """Returns (predicted_class, suggestion, confidence, probabilities, latency_seconds).
 
     confidence is float(np.max(prediction)) -- the model's probability for
     its own top pick. probabilities is a {class_name: float} dict for all
     classes, in label_map.json order, so callers can render a full
-    per-class breakdown rather than just the winning class.
+    per-class breakdown rather than just the winning class. latency_seconds
+    times model.predict() only (not preprocessing/file I/O), via
+    time.perf_counter.
     """
     model, class_names = load_trained_model()
 
@@ -72,11 +75,14 @@ def predict_disease(image_path):
         raise ValueError(f"Could not read image at '{image_path}'.")
     image = np.expand_dims(image, axis=0)
 
+    start = time.perf_counter()
     prediction = model.predict(image)[0]
+    latency_seconds = time.perf_counter() - start
+
     predicted_idx = int(np.argmax(prediction))
     predicted_class = class_names[predicted_idx]
     confidence = float(prediction[predicted_idx])
     suggestion = get_suggestion(predicted_class)
     probabilities = {name: float(p) for name, p in zip(class_names, prediction)}
 
-    return predicted_class, suggestion, confidence, probabilities
+    return predicted_class, suggestion, confidence, probabilities, latency_seconds

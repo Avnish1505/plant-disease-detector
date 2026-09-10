@@ -268,13 +268,14 @@ with col2:
         if st.button("Detect Disease", width="stretch", type="primary"):
             with st.spinner("Analyzing image features and removing noise..."):
                 try:
-                    predicted_class, suggestion, confidence, probabilities = predict_disease(active_image["path"])
+                    predicted_class, suggestion, confidence, probabilities, latency_seconds = predict_disease(active_image["path"])
                     st.session_state.result = {
                         "image_label": active_image["label"],
                         "predicted_class": predicted_class,
                         "suggestion": suggestion,
                         "confidence": confidence,
                         "probabilities": probabilities,
+                        "latency_seconds": latency_seconds,
                     }
                 except Exception as e:
                     st.session_state.result = None
@@ -335,6 +336,7 @@ if active_image is not None and result is not None and result["image_label"] == 
     confidence = result["confidence"]
     st.progress(confidence)
     st.caption(f"Overall confidence: {confidence:.1%}")
+    st.caption(f"Predicted in {result['latency_seconds']:.2f}s")
 
     for name, prob in result["probabilities"].items():
         pct = prob * 100
