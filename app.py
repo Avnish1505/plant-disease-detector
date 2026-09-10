@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 import streamlit as st
 
@@ -213,11 +214,6 @@ except ValueError as e:
     st.error(str(e))
     st.stop()
 
-# Prepare upload directory
-UPLOAD_DIR = "uploads"
-if not os.path.exists(UPLOAD_DIR):
-    os.makedirs(UPLOAD_DIR)
-
 # Layout: 2 columns
 col1, col2 = st.columns([1, 1.2], gap="large")
 
@@ -238,26 +234,32 @@ with col1:
             clicked_sample = SAMPLE_IMAGES[class_label]
 
     if clicked_sample is not None:
+        with open(clicked_sample["path"], "rb") as f:
+            image_bytes = f.read()
         st.session_state.active_image = {
-            "path": clicked_sample["path"],
+            "bytes": image_bytes,
+            "suffix": os.path.splitext(clicked_sample["path"])[1],
             "label": clicked_sample["label"],
             "source": "sample",
         }
     elif uploaded_file is not None and uploaded_file.name != st.session_state.handled_upload_name:
-        image_path = os.path.join(UPLOAD_DIR, uploaded_file.name)
-        with open(image_path, "wb") as f:
-            f.write(uploaded_file.getbuffer())
         st.session_state.active_image = {
-            "path": image_path,
+            "bytes": uploaded_file.getvalue(),
+            "suffix": os.path.splitext(uploaded_file.name)[1],
             "label": uploaded_file.name,
             "source": "upload",
         }
         st.session_state.handled_upload_name = uploaded_file.name
 
+    # The active image lives entirely in session state as bytes from here
+    # on -- every st.image() call below renders from active_image["bytes"],
+    # never from a filesystem path, so it can never go stale across a
+    # rerun (e.g. the temp file used for prediction below being deleted
+    # by the cleanup checkbox on a later rerun).
     active_image = st.session_state.active_image
     clean_up = False
     if active_image is not None:
-        st.image(active_image["path"], caption=active_image["label"], width="stretch")
+        st.image(active_image["bytes"], caption=active_image["label"], width="stretch")
         if active_image["source"] == "upload":
             clean_up = st.checkbox("Delete image from server after prediction", value=True)
 
@@ -269,21 +271,35 @@ with col2:
     else:
         if st.button("Detect Disease", width="stretch", type="primary"):
             with st.spinner("Analyzing image features and removing noise..."):
+                # predict_disease() and preprocess_image() both take a file
+                # path, so the in-memory bytes are written to a throwaway
+                # temp file just for this call. Nothing downstream (session
+                # state, rendering) keeps a reference to this path -- it is
+                # written and removed entirely within this one button-click
+                # handler, so a later rerun (slider move, another sample
+                # click) can never touch a file that no longer exists.
+                tmp_path = None
                 try:
-                    predicted_class, suggestion, confidence, probabilities, latency_seconds = predict_disease(active_image["path"])
+                    tmp = tempfile.NamedTemporaryFile(suffix=active_image["suffix"], delete=False)
+                    try:
+                        tmp.write(active_image["bytes"])
+                    finally:
+                        tmp.close()
+                    tmp_path = tmp.name
 
-                    # Grad-CAM explanation for the predicted class. Computed
-                    # here (image file still on disk, before cleanup below)
-                    # using the same model and preprocessing as the
-                    # prediction above. A failure here shouldn't take down
-                    # an otherwise-successful prediction -- it's reported
+                    predicted_class, suggestion, confidence, probabilities, latency_seconds = predict_disease(tmp_path)
+
+                    # Grad-CAM explanation for the predicted class, using
+                    # the same model and preprocessing as the prediction
+                    # above. A failure here shouldn't take down an
+                    # otherwise-successful prediction -- it's reported
                     # separately and 04 EXPLANATION shows a message instead
                     # of a heatmap rather than fabricating one.
                     gradcam_overlay = None
                     gradcam_error = None
                     try:
                         explain_model, explain_class_names = load_trained_model()
-                        preprocessed = preprocess_image(active_image["path"], scale=False)
+                        preprocessed = preprocess_image(tmp_path, scale=False)
                         class_index = explain_class_names.index(predicted_class)
                         gradcam_overlay = explain_prediction(explain_model, preprocessed, class_index)
                     except Exception as explain_exc:
@@ -303,17 +319,18 @@ with col2:
                     st.session_state.result = None
                     st.error("Something went wrong during prediction.")
                     st.exception(e)
-
-            # Cleanup Logic (the enhanced-image temp file is cleaned up
-            # internally by preprocessing.preprocess_image; only the
-            # uploaded copy lives here -- sample images under
-            # test_image/holdout/ are never deleted).
-            if clean_up:
-                try:
-                    if os.path.exists(active_image["path"]):
-                        os.remove(active_image["path"])
-                except Exception:
-                    pass
+                finally:
+                    # For an upload, the checkbox governs whether this temp
+                    # file is removed. Sample images have no checkbox (the
+                    # persistent file under test_image/holdout/ was never
+                    # touched -- this is always a separate temp copy of its
+                    # bytes), so its temp copy is always cleaned up.
+                    should_delete_temp = clean_up if active_image["source"] == "upload" else True
+                    if tmp_path is not None and should_delete_temp:
+                        try:
+                            os.remove(tmp_path)
+                        except Exception:
+                            pass
 
         result = st.session_state.get("result")
         if result is not None and result["image_label"] == active_image["label"]:
@@ -377,7 +394,7 @@ if active_image is not None and result is not None and result["image_label"] == 
     if result.get("gradcam_overlay") is not None:
         explain_col1, explain_col2 = st.columns(2, gap="large")
         with explain_col1:
-            st.image(active_image["path"], caption="Original", width="stretch")
+            st.image(active_image["bytes"], caption="Original", width="stretch")
         with explain_col2:
             st.image(result["gradcam_overlay"], caption="Grad-CAM", width="stretch")
         st.caption("Warmer areas are the regions that most influenced the prediction.")
