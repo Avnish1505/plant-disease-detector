@@ -18,33 +18,39 @@ before drawing any conclusions from it.
 
 ## Current status
 
-- **Dataset**: 28 images total in `dataset/`, split across 3 class folders:
-  - `Tomato___Early_blight` — 8 images
-  - `Tomato___Healthy` — 13 images
-  - `Tomato___Leaf_Mold` — 7 images
+- **Dataset**: `dataset/` (28 images total, split across 3 class folders —
+  `Tomato___Early_blight` 8, `Tomato___Healthy` 13, `Tomato___Leaf_Mold` 7)
+  is a small smoke-test fixture only, not the training set — see
+  **Model architecture** below for what the shipped model was actually
+  trained on. `test_image/holdout/` (30 images, 10 per class) is a
+  separate held-out evaluation set, also not used in training.
 - **Classes**: exactly the 3 above, as recorded in `label_map.json`:
   `{"0": "Tomato___Early_blight", "1": "Tomato___Healthy", "2": "Tomato___Leaf_Mold"}`.
   All images are tomato leaves — there is no potato or pepper data in this
   repository. The app's sidebar now reads this list directly from
   `label_map.json` instead of a hardcoded claim, so it can't drift out of
   sync with the data again.
-- **Model architecture**: a small CNN defined in `train_model.py` — two
-  Conv2D + MaxPooling2D blocks (32 then 64 filters), a Flatten, a 128-unit
-  Dense/ReLU layer, 50% Dropout, and a softmax output layer sized to the
-  number of classes in `label_map.json`. Trained with the Adam optimizer,
-  categorical cross-entropy loss, batch size 32, for 10 epochs.
-- **Accuracy / precision / recall / F1**: not yet measured. `train_model.py`
-  does not compute or save any evaluation metrics beyond what Keras prints
-  to the console during training, and no results file exists in this repo.
-  **TODO: add an evaluation step (e.g. a classification report on the held-out
-  test set) and record the numbers here.**
-- **Trained model file**: not present in this repository. There is no
-  `models/` directory in a fresh clone — `train_model.py` creates it and
-  writes `plant_disease_model.h5` into it, and `*.h5` files are gitignored.
-  You must run `train_model.py` yourself before the app can make any
-  predictions — see [Setup and run](#setup-and-run). If you launch the app
-  first, it now shows a clear on-screen error telling you to do this,
-  instead of crashing.
+- **Model architecture**: MobileNetV2 (ImageNet weights, frozen base) with
+  a GlobalAveragePooling2D + Dropout + Dense(3, softmax) head, 128x128
+  input. Trained on Google Colab on the PlantVillage tomato subset: 3543
+  images across the 3 classes, 2835 train / 708 validation (training
+  notebook logic mirrored in `scripts/download_data.py`). This replaces an
+  earlier from-scratch CNN (still defined in `train_model.py` for local
+  retraining, but not what's currently shipped in `models/`).
+- **Accuracy**:
+  - **0.9364** validation accuracy on 708 held-out PlantVillage images,
+    measured during Colab training.
+  - **0.867 (26/30)** on a separate 30-image PlantVillage holdout set
+    (`test_image/holdout/`), run through the actual local inference path
+    rather than the training notebook. This evaluation (`scripts/local_eval.py`,
+    reproducible with `venv/bin/python scripts/local_eval.py`) is also what
+    caught a real BGR/RGB colour-channel bug in local preprocessing —
+    OpenCV loads BGR but the model was trained on RGB — which was fixed
+    once found; accuracy on the same 30 images was 0.800 before the fix.
+- **Trained model file**: `models/plant_disease_model.h5` (the MobileNetV2
+  model described above) is committed to this repository — a deliberate,
+  narrow exception to the general `*.h5` gitignore rule — so a fresh clone
+  is demoable immediately, without running `train_model.py` first.
 
 ## Architecture
 
