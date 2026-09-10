@@ -11,6 +11,24 @@ from predict_disease import (
 
 CONFIDENCE_THRESHOLD = 0.60
 
+# Fixed demo images so a live demo never depends on the file picker. One
+# clear, correctly-classified image per class from the PlantVillage
+# holdout set (see scripts/local_eval.py).
+SAMPLE_IMAGES = {
+    "Early blight": {
+        "path": "test_image/holdout/Tomato___Early_blight/0e39c18a-9e04-4f6b-b557-dc0e944d22e5___RS_Erly.B 9501.JPG",
+        "label": "Sample: Early blight",
+    },
+    "Healthy": {
+        "path": "test_image/holdout/Tomato___Healthy/1ddf5950-e27f-4928-8f4e-33242953e306___RS_HL 0181.JPG",
+        "label": "Sample: Healthy",
+    },
+    "Leaf Mold": {
+        "path": "test_image/holdout/Tomato___Leaf_Mold/00694db7-3327-45e0-b4da-a8bb7ab6a4b7___Crnl_L.Mold 6923.JPG",
+        "label": "Sample: Leaf Mold",
+    },
+}
+
 # Page configuration
 st.set_page_config(
     page_title="Plant Disease Detector",
@@ -201,32 +219,58 @@ if not os.path.exists(UPLOAD_DIR):
 # Layout: 2 columns
 col1, col2 = st.columns([1, 1.2], gap="large")
 
+if "active_image" not in st.session_state:
+    st.session_state.active_image = None
+if "handled_upload_name" not in st.session_state:
+    st.session_state.handled_upload_name = None
+
 with col1:
     st.markdown('<div class="section-header">01 Upload</div>', unsafe_allow_html=True)
     uploaded_file = st.file_uploader("Choose an image (JPG, JPEG, PNG)", type=["jpg", "jpeg", "png"])
 
-    if uploaded_file is not None:
-        # Save uploaded file
+    st.caption("Or try a sample:")
+    sample_cols = st.columns(3)
+    clicked_sample = None
+    for col, class_label in zip(sample_cols, SAMPLE_IMAGES):
+        if col.button(f"Try: {class_label}", width="stretch"):
+            clicked_sample = SAMPLE_IMAGES[class_label]
+
+    if clicked_sample is not None:
+        st.session_state.active_image = {
+            "path": clicked_sample["path"],
+            "label": clicked_sample["label"],
+            "source": "sample",
+        }
+    elif uploaded_file is not None and uploaded_file.name != st.session_state.handled_upload_name:
         image_path = os.path.join(UPLOAD_DIR, uploaded_file.name)
         with open(image_path, "wb") as f:
             f.write(uploaded_file.getbuffer())
+        st.session_state.active_image = {
+            "path": image_path,
+            "label": uploaded_file.name,
+            "source": "upload",
+        }
+        st.session_state.handled_upload_name = uploaded_file.name
 
-        st.image(image_path, caption="Uploaded image", width="stretch")
-
-        clean_up = st.checkbox("Delete image from server after prediction", value=True)
+    active_image = st.session_state.active_image
+    clean_up = False
+    if active_image is not None:
+        st.image(active_image["path"], caption=active_image["label"], width="stretch")
+        if active_image["source"] == "upload":
+            clean_up = st.checkbox("Delete image from server after prediction", value=True)
 
 with col2:
     st.markdown('<div class="section-header">02 Analysis</div>', unsafe_allow_html=True)
 
-    if uploaded_file is None:
-        st.caption("Upload an image to run analysis.")
+    if active_image is None:
+        st.caption("Upload an image or try a sample to run analysis.")
     else:
         if st.button("Detect Disease", width="stretch", type="primary"):
             with st.spinner("Analyzing image features and removing noise..."):
                 try:
-                    predicted_class, suggestion, confidence, probabilities = predict_disease(image_path)
+                    predicted_class, suggestion, confidence, probabilities = predict_disease(active_image["path"])
                     st.session_state.result = {
-                        "file_name": uploaded_file.name,
+                        "image_label": active_image["label"],
                         "predicted_class": predicted_class,
                         "suggestion": suggestion,
                         "confidence": confidence,
@@ -239,16 +283,17 @@ with col2:
 
             # Cleanup Logic (the enhanced-image temp file is cleaned up
             # internally by preprocessing.preprocess_image; only the
-            # uploaded copy lives here)
+            # uploaded copy lives here -- sample images under
+            # test_image/holdout/ are never deleted).
             if clean_up:
                 try:
-                    if os.path.exists(image_path):
-                        os.remove(image_path)
+                    if os.path.exists(active_image["path"]):
+                        os.remove(active_image["path"])
                 except Exception:
                     pass
 
         result = st.session_state.get("result")
-        if result is not None and result["file_name"] == uploaded_file.name:
+        if result is not None and result["image_label"] == active_image["label"]:
             predicted_class = result["predicted_class"]
             suggestion = result["suggestion"]
             confidence = result["confidence"]
@@ -281,9 +326,9 @@ with col2:
                 """, unsafe_allow_html=True)
 
 # Confidence breakdown -- always shown once a prediction exists for the
-# currently uploaded file, independent of whether it cleared the threshold.
+# active image, independent of whether it cleared the threshold.
 result = st.session_state.get("result")
-if uploaded_file is not None and result is not None and result["file_name"] == uploaded_file.name:
+if active_image is not None and result is not None and result["image_label"] == active_image["label"]:
     st.markdown("---")
     st.markdown('<div class="section-header">03 Confidence</div>', unsafe_allow_html=True)
 
