@@ -55,6 +55,13 @@ def load_trained_model():
 
 
 def predict_disease(image_path):
+    """Returns (predicted_class, suggestion, confidence, probabilities).
+
+    confidence is float(np.max(prediction)) -- the model's probability for
+    its own top pick. probabilities is a {class_name: float} dict for all
+    classes, in label_map.json order, so callers can render a full
+    per-class breakdown rather than just the winning class.
+    """
     model, class_names = load_trained_model()
 
     # Preprocess exactly as done for training data (see preprocessing.py).
@@ -65,8 +72,11 @@ def predict_disease(image_path):
         raise ValueError(f"Could not read image at '{image_path}'.")
     image = np.expand_dims(image, axis=0)
 
-    prediction = model.predict(image)
-    predicted_class = class_names[int(np.argmax(prediction))]
+    prediction = model.predict(image)[0]
+    predicted_idx = int(np.argmax(prediction))
+    predicted_class = class_names[predicted_idx]
+    confidence = float(prediction[predicted_idx])
     suggestion = get_suggestion(predicted_class)
+    probabilities = {name: float(p) for name, p in zip(class_names, prediction)}
 
-    return predicted_class, suggestion
+    return predicted_class, suggestion, confidence, probabilities
