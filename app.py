@@ -2,12 +2,14 @@ import os
 
 import streamlit as st
 
+from explain import explain_prediction
 from predict_disease import (
     ModelNotTrainedError,
     load_class_names,
     load_trained_model,
     predict_disease,
 )
+from preprocessing import preprocess_image
 
 CONFIDENCE_THRESHOLD = 0.60
 
@@ -269,6 +271,24 @@ with col2:
             with st.spinner("Analyzing image features and removing noise..."):
                 try:
                     predicted_class, suggestion, confidence, probabilities, latency_seconds = predict_disease(active_image["path"])
+
+                    # Grad-CAM explanation for the predicted class. Computed
+                    # here (image file still on disk, before cleanup below)
+                    # using the same model and preprocessing as the
+                    # prediction above. A failure here shouldn't take down
+                    # an otherwise-successful prediction -- it's reported
+                    # separately and 04 EXPLANATION shows a message instead
+                    # of a heatmap rather than fabricating one.
+                    gradcam_overlay = None
+                    gradcam_error = None
+                    try:
+                        explain_model, explain_class_names = load_trained_model()
+                        preprocessed = preprocess_image(active_image["path"], scale=False)
+                        class_index = explain_class_names.index(predicted_class)
+                        gradcam_overlay = explain_prediction(explain_model, preprocessed, class_index)
+                    except Exception as explain_exc:
+                        gradcam_error = str(explain_exc)
+
                     st.session_state.result = {
                         "image_label": active_image["label"],
                         "predicted_class": predicted_class,
@@ -276,6 +296,8 @@ with col2:
                         "confidence": confidence,
                         "probabilities": probabilities,
                         "latency_seconds": latency_seconds,
+                        "gradcam_overlay": gradcam_overlay,
+                        "gradcam_error": gradcam_error,
                     }
                 except Exception as e:
                     st.session_state.result = None
@@ -348,3 +370,16 @@ if active_image is not None and result is not None and result["image_label"] == 
                 <div class="prob-pct">{pct:.1f}%</div>
             </div>
         """, unsafe_allow_html=True)
+
+    st.markdown("---")
+    st.markdown('<div class="section-header">04 Explanation</div>', unsafe_allow_html=True)
+
+    if result.get("gradcam_overlay") is not None:
+        explain_col1, explain_col2 = st.columns(2, gap="large")
+        with explain_col1:
+            st.image(active_image["path"], caption="Original", width="stretch")
+        with explain_col2:
+            st.image(result["gradcam_overlay"], caption="Grad-CAM", width="stretch")
+        st.caption("Warmer areas are the regions that most influenced the prediction.")
+    else:
+        st.caption(f"Explanation unavailable: {result.get('gradcam_error', 'unknown error')}")
