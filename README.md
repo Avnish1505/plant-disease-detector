@@ -134,6 +134,49 @@ train_model.py` first") instead of crashing — the trained model is
 gitignored and is never present in a fresh clone, so you must train it
 locally at least once.
 
+## Deployment (Streamlit Community Cloud)
+
+Community Cloud's base image has no `libGL`/GUI libraries and enforces a
+build timeout, so its `requirements.txt` swaps two packages that are fine
+for local development but fail (or bloat the build) there:
+
+- **`opencv-python` → `opencv-python-headless`.** `opencv-python` links
+  against `libGL`, which Cloud's image doesn't have, so `import cv2` fails
+  outright before the app can even start. `-headless` drops only the
+  GUI/window bindings (`imshow`, `waitKey`, ...), which this app never
+  calls — `explain.py`'s Grad-CAM overlay uses `cv2.resize`,
+  `cv2.applyColorMap`, `cv2.cvtColor`, and `cv2.addWeighted`, all part of
+  the `imgproc` module the headless build still ships. Verified locally:
+  `import cv2` succeeds and the full sample → Detect Disease → Grad-CAM
+  flow renders correctly with `opencv-python-headless==4.11.0.86`.
+- **`tensorflow` → `tensorflow-cpu`.** The full `tensorflow` wheel bundles
+  CUDA/cuDNN/NCCL libraries for a GPU Cloud never provides — large enough
+  on its own to risk the platform's install timeout. `tensorflow-cpu` is
+  the same TensorFlow release without the unused GPU stack (the Linux
+  x86_64 wheel Cloud installs is ~214 MB vs. the full package). Note:
+  `tensorflow-cpu` publishes Linux and Windows wheels only, no macOS
+  build — local verification on a Mac used the regular `tensorflow`
+  package at the same version instead (identical API and behavior for
+  CPU-only inference).
+
+**Python version:** set the app to **Python 3.11** in Cloud's deploy
+settings. `tensorflow==2.16.1` has no wheel for newer Python versions
+(3.12+), and 3.11.15 is what this requirements.txt was verified against.
+
+`scikit-learn` stays in `requirements.txt` even though the deployed app
+itself never imports it — `prepare_dataset.py` does
+(`sklearn.model_selection.train_test_split`), and that script needs to
+keep running in the same environment.
+
+**Memory:** TensorFlow plus a Grad-CAM `GradientTape` pass is the
+heaviest thing this app does, and the model is loaded once per app
+instance via `@st.cache_resource` on `load_trained_model()` (verified: 1
+disk load across 7 reruns spanning all 3 sample buttons + Detect
+Disease), not reloaded on every rerun. Measured process RSS immediately
+after a prediction + Grad-CAM pass: **~632 MB**. Check that figure
+against Community Cloud's current per-app memory limit before deploying
+if usage looks tight.
+
 ## Project structure
 
 ```

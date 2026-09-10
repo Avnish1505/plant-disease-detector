@@ -1,5 +1,5 @@
 numpy==1.26.4
-opencv-python==4.11.0.86
+opencv-python-headless==4.11.0.86
 scikit-learn==1.6.1
 streamlit==1.50.0
-tensorflow==2.16.1
+tensorflow-cpu==2.16.1
